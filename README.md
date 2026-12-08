@@ -30,6 +30,7 @@ SSHIN adalah tool command-line untuk mengelola dan terhubung ke host SSH kamu. D
 - **🎨 Tampilan TUI** - Jelajahi host SSH kamu lewat antarmuka terminal yang interaktif
 - **⚡ Koneksi Cepat** - Langsung terhubung ke host mana pun lewat TUI atau CLI dengan `sshin <host>`
 - **🔑 Simpan Password & 2FA** - Untuk server yang minta private key *dan* password atau kode verifikasi; password dan secret TOTP disimpan di keyring OS dan diisi otomatis
+- **🔐 VPN per Host (khusus Linux)** - Pilih VPN NetworkManager untuk tiap host; beberapa VPN bisa aktif bersamaan dan VPN host dinyalakan otomatis sebelum SSH, port forwarding, atau tunnel
 - **🔄 Port Forwarding** - Atur forwarding Local, Remote, dan Dynamic (SOCKS) dengan mudah, lengkap dengan riwayatnya
 - **📝 Kelola dengan Mudah** - Tambah, edit, pindah, dan kelola konfigurasi SSH tanpa repot
 - **🏷️ Tag** - Kelompokkan host dengan tag; tag khusus `hidden` menyembunyikan host dari daftar tapi host tetap bisa dikoneksikan
@@ -185,6 +186,8 @@ localhost:3307  →  VM (host SSH kamu)  →  mydb.xxxx.rds.amazonaws.com:3306
 Beda dengan `f` (Port Forwarding) di bawah: `f` membuka sesi forwarding sekali jalan di terminal, sedangkan tab Tunnels menyimpan tunnel yang bisa dinyalakan kapan saja.
 
 ### 🔐 VPN per Host (Linux)
+
+> **Khusus Linux dengan NetworkManager.** Fitur ini memakai `nmcli` untuk mengatur route koneksi VPN, jadi hanya jalan di Linux yang VPN-nya dikelola NetworkManager (OpenVPN, WireGuard, dll. yang muncul di `nmcli connection show`). Di macOS dan Windows, atau di Linux tanpa `nmcli`, kolom VPN tidak muncul di form, `sshin vpn` menampilkan pesan bahwa fiturnya tidak tersedia, dan connect berjalan seperti biasa tanpa menyentuh VPN. Tag `vpn:` yang sudah ada tetap tersimpan sebagai tag biasa.
 
 Kalau kamu punya beberapa VPN di NetworkManager dan tiap server cuma bisa diakses lewat VPN tertentu (misalnya IP keluar harus masuk whitelist), SSHIN bisa mengatur supaya beberapa VPN aktif bersamaan dan tiap host lewat VPN-nya sendiri.
 
@@ -652,6 +655,9 @@ SSHIN mengingat konfigurasi port forwarding kamu supaya mudah dipakai lagi:
 - File konfigurasi SSH standar: `~/.ssh/config`
 - Kompatibel penuh dengan fitur OpenSSH
 - Permission file dijaga secara otomatis
+
+**Khusus Linux:**
+- [VPN per Host](#-vpn-per-host-linux) (pilihan VPN di form, `sshin vpn sync` / `sshin vpn list`, VPN otomatis sebelum connect) butuh NetworkManager (`nmcli`). Fitur ini tidak aktif di macOS dan Windows.
 
 ## 🏗️ Konfigurasi
 
