@@ -12,9 +12,10 @@ import (
 )
 
 // The forms read saved passwords and the config dir: keep the tests off the
-// real OS keyring and the real home directory
+// real OS keyring, the real home directory and the real NetworkManager
 func TestMain(m *testing.M) {
 	keyring.MockInit()
+	vpnConnections = func() []string { return nil }
 	os.Exit(testhome.Run(m))
 }
 

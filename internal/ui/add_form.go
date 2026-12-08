@@ -25,6 +25,7 @@ type addFormModel struct {
 	width      int
 	height     int
 	configFile string
+	vpn        vpnPicker
 }
 
 // NewAddForm creates a new add form model
@@ -146,6 +147,7 @@ func NewAddForm(hostname string, styles Styles, width, height int, configFile st
 		width:      width,
 		height:     height,
 		configFile: configFile,
+		vpn:        newVPNPicker(""),
 	}
 }
 
@@ -217,6 +219,11 @@ func (m *addFormModel) Update(msg tea.Msg) (*addFormModel, tea.Cmd) {
 
 		case "tab", "shift+tab", "enter", "up", "down":
 			return m, m.handleNavigation(msg.String())
+
+		case "left", "right":
+			if m.focused == vpnField && m.vpn.move(msg.String()) {
+				return m, nil
+			}
 		}
 
 	case addFormSubmitMsg:
@@ -256,6 +263,9 @@ func (m *addFormModel) getFirstInputForTab(tab int) int {
 func (m *addFormModel) getInputsForCurrentTab() []int {
 	switch m.currentTab {
 	case tabGeneral:
+		if m.vpn.enabled() {
+			return []int{nameInput, hostnameInput, userInput, portInput, identityInput, passwordInput, totpInput, tagsInput, vpnField}
+		}
 		return []int{nameInput, hostnameInput, userInput, portInput, identityInput, passwordInput, totpInput, tagsInput}
 	case tabAdvanced:
 		return []int{proxyJumpInput, proxyCommandInput, optionsInput, remoteCommandInput, requestTTYInput}
@@ -418,6 +428,9 @@ func (m *addFormModel) renderGeneralTab() string {
 		}
 		b.WriteString("\n")
 	}
+	if m.vpn.enabled() {
+		b.WriteString(renderVPNField(m.styles, m.vpn, m.focused == vpnField))
+	}
 
 	return b.String()
 }
@@ -524,16 +537,7 @@ func (m *addFormModel) submitForm() tea.Cmd {
 			return addFormSubmitMsg{err: err}
 		}
 
-		tagsStr := strings.TrimSpace(m.inputs[tagsInput].Value())
-		var tags []string
-		if tagsStr != "" {
-			for _, tag := range strings.Split(tagsStr, ",") {
-				tag = strings.TrimSpace(tag)
-				if tag != "" {
-					tags = append(tags, tag)
-				}
-			}
-		}
+		tags := m.vpn.splitTags(m.inputs[tagsInput].Value())
 
 		// Create host configuration
 		host := config.SSHHost{

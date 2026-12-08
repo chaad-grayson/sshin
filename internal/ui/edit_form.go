@@ -41,6 +41,7 @@ type editFormModel struct {
 	height           int
 	saved            map[int]bool // secret input -> a value is saved in the keyring for this host
 	remove           map[int]bool // Ctrl+D on a secret input: delete its value on save
+	vpn              vpnPicker
 }
 
 const (
@@ -175,8 +176,9 @@ func NewEditForm(hostName string, styles Styles, width, height int, configFile s
 	inputs[7].Placeholder = "production, web, database"
 	inputs[7].CharLimit = 200
 	inputs[7].Width = 50
-	if len(host.Tags) > 0 {
-		inputs[7].SetValue(strings.Join(host.Tags, ", "))
+	vpnPick, tags := pickerTags(host.Tags)
+	if len(tags) > 0 {
+		inputs[7].SetValue(strings.Join(tags, ", "))
 	}
 
 	// Remote Command input
@@ -221,6 +223,7 @@ func NewEditForm(hostName string, styles Styles, width, height int, configFile s
 		height:           height,
 		saved:            saved,
 		remove:           map[int]bool{},
+		vpn:              vpnPick,
 	}
 	for i := range secretInputs {
 		m.setSecretPlaceholder(i)
@@ -315,6 +318,9 @@ func (m *editFormModel) updateFocus() tea.Cmd {
 func (m *editFormModel) getPropertiesForCurrentTab() []int {
 	switch m.currentTab {
 	case 0: // General
+		if m.vpn.enabled() {
+			return []int{0, 1, 2, 3, editPasswordInput, editTOTPInput, 7, vpnField}
+		}
 		return []int{0, 1, 2, 3, editPasswordInput, editTOTPInput, 7} // hostname, user, port, identity, password, totp, tags
 	case 1: // Advanced
 		return []int{4, 5, 6, 8, 9} // proxyjump, proxycommand, options, remotecommand, requesttty
@@ -448,6 +454,11 @@ func (m *editFormModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case "tab", "shift+tab", "enter", "up", "down":
 			return m, m.handleEditNavigation(msg.String())
+
+		case "left", "right":
+			if m.focusArea == focusAreaProperties && m.focused == vpnField && m.vpn.move(msg.String()) {
+				return m, nil
+			}
 
 		case "ctrl+a":
 			// Add a new host input
@@ -615,6 +626,9 @@ func (m *editFormModel) renderEditGeneralTab() string {
 		}
 		b.WriteString("\n")
 	}
+	if m.vpn.enabled() {
+		b.WriteString(renderVPNField(m.styles, m.vpn, m.focusArea == focusAreaProperties && m.focused == vpnField))
+	}
 
 	return b.String()
 }
@@ -740,16 +754,7 @@ func (m *editFormModel) submitEditForm() tea.Cmd {
 		}
 
 		// Parse tags
-		tagsStr := strings.TrimSpace(m.inputs[7].Value()) // tagsInput
-		var tags []string
-		if tagsStr != "" {
-			for _, tag := range strings.Split(tagsStr, ",") {
-				tag = strings.TrimSpace(tag)
-				if tag != "" {
-					tags = append(tags, tag)
-				}
-			}
-		}
+		tags := m.vpn.splitTags(m.inputs[7].Value()) // tagsInput
 
 		// Create the common host configuration
 		commonHost := config.SSHHost{

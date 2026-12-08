@@ -190,7 +190,7 @@ Kalau kamu punya beberapa VPN di NetworkManager dan tiap server cuma bisa diakse
 
 Caranya: VPN selain VPN utama di-set `ipv4.never-default yes` dan diberi route `/32` ke IP server-servernya. Route `/32` lebih spesifik dari default route, jadi trafik ke server itu lewat VPN-nya, sedangkan sisanya tetap lewat VPN utama.
 
-1. Tandai host dengan tag `vpn:<nama koneksi NetworkManager>`, persis seperti di `nmcli connection show`, boleh pakai spasi:
+1. Pilih VPN host itu di form tambah/edit host (kolom **VPN** di tab General, `←`/`→` untuk memilih dari daftar VPN NetworkManager). Pilihan ini disimpan sebagai tag `vpn:<nama koneksi NetworkManager>`, jadi kamu juga bisa mengetik tag-nya sendiri, persis seperti di `nmcli connection show`, boleh pakai spasi:
    ```
    # Tags: apex, vpn:APEX VPN
    Host stg-apexpay
