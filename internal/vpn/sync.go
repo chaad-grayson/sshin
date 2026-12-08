@@ -89,9 +89,8 @@ func diff(have, want []string) (added, removed []string) {
 	return added, removed
 }
 
-// LoadPlan builds the plan from the hosts in configFile ("" = default ssh config)
-// and the app config, resolving hostnames with DNS.
-func LoadPlan(configFile string) (Plan, []string, error) {
+// loadConfig reads the hosts of configFile ("" = default ssh config) and the app config.
+func loadConfig(configFile string) ([]config.SSHHost, *config.AppConfig, error) {
 	var hosts []config.SSHHost
 	var err error
 	if configFile != "" {
@@ -106,7 +105,7 @@ func LoadPlan(configFile string) (Plan, []string, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return BuildPlan(hosts, app.VPNRoutes, app.DefaultVPN, net.LookupIP)
+	return hosts, app, nil
 }
 
 // SyncAll builds the plan from the configs, prints its warnings and applies it.
@@ -114,7 +113,11 @@ func SyncAll(configFile string, reconnect, dryRun bool, out io.Writer) error {
 	if !Available() {
 		return ErrUnsupported
 	}
-	plan, warnings, err := LoadPlan(configFile)
+	hosts, app, err := loadConfig(configFile)
+	if err != nil {
+		return err
+	}
+	plan, warnings, err := BuildPlan(hosts, app.VPNRoutes, app.DefaultVPN, net.LookupIP)
 	if err != nil {
 		return err
 	}
@@ -141,6 +144,69 @@ func EnsureUp(host config.SSHHost, out io.Writer) error {
 	}
 	if err != nil {
 		return fmt.Errorf("gagal menyalakan VPN %q: %w", vpns[0], err)
+	}
+	return nil
+}
+
+// ListAll prints every NetworkManager VPN with its state and the hosts routed through it.
+func ListAll(configFile string, out io.Writer) error {
+	if !Available() {
+		return ErrUnsupported
+	}
+	hosts, app, err := loadConfig(configFile)
+	if err != nil {
+		return err
+	}
+	return List(hosts, app.VPNRoutes, app.DefaultVPN, net.LookupIP, out)
+}
+
+// List prints each VPN connection, whether it is up, and the routes each host
+// and vpn_routes give it.
+func List(hosts []config.SSHHost, extra map[string][]string, defaultVPN string, lookup LookupFunc, out io.Writer) error {
+	conns, err := Connections()
+	if err != nil {
+		return err
+	}
+	width := len("vpn_routes")
+	for _, h := range hosts {
+		if len(config.HostVPNs(h)) > 0 {
+			width = max(width, len(h.Name))
+		}
+	}
+	for _, name := range conns {
+		active, err := Active(name)
+		if err != nil {
+			return err
+		}
+		state := "mati"
+		if active {
+			state = "aktif"
+		}
+		if name == defaultVPN {
+			state += " (default)"
+		}
+		fmt.Fprintf(out, "%s  %s\n", name, state)
+		for _, h := range hosts {
+			if vpns := config.HostVPNs(h); len(vpns) == 0 || vpns[0] != name {
+				continue
+			}
+			routes := "lewat default route"
+			if name != defaultVPN {
+				plan, warnings, err := BuildPlan([]config.SSHHost{h}, nil, "", lookup)
+				switch {
+				case err != nil:
+					routes = err.Error()
+				case len(warnings) > 0:
+					routes = warnings[0]
+				default:
+					routes = strings.Join(plan[name], ", ")
+				}
+			}
+			fmt.Fprintf(out, "  %-*s  %s\n", width, h.Name, routes)
+		}
+		if r := extra[name]; len(r) > 0 && name != defaultVPN {
+			fmt.Fprintf(out, "  %-*s  %s\n", width, "vpn_routes", strings.Join(r, ", "))
+		}
 	}
 	return nil
 }

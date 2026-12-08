@@ -184,6 +184,43 @@ localhost:3307  →  VM (host SSH kamu)  →  mydb.xxxx.rds.amazonaws.com:3306
 
 Beda dengan `f` (Port Forwarding) di bawah: `f` membuka sesi forwarding sekali jalan di terminal, sedangkan tab Tunnels menyimpan tunnel yang bisa dinyalakan kapan saja.
 
+### 🔐 VPN per Host (Linux)
+
+Kalau kamu punya beberapa VPN di NetworkManager dan tiap server cuma bisa diakses lewat VPN tertentu (misalnya IP keluar harus masuk whitelist), SSHIN bisa mengatur supaya beberapa VPN aktif bersamaan dan tiap host lewat VPN-nya sendiri.
+
+Caranya: VPN selain VPN utama di-set `ipv4.never-default yes` dan diberi route `/32` ke IP server-servernya. Route `/32` lebih spesifik dari default route, jadi trafik ke server itu lewat VPN-nya, sedangkan sisanya tetap lewat VPN utama.
+
+1. Tandai host dengan tag `vpn:<nama koneksi NetworkManager>`, persis seperti di `nmcli connection show`, boleh pakai spasi:
+   ```
+   # Tags: apex, vpn:APEX VPN
+   Host stg-apexpay
+     HostName 178.128.88.143
+   ```
+2. Tentukan VPN utama (tetap full tunnel, tidak diubah SSHIN) dan route tambahan untuk tujuan non-SSH seperti website di `~/.config/sshin/config.json`:
+   ```json
+   {
+     "default_vpn": "SG ESBN NEW",
+     "vpn_routes": { "APEX VPN": ["1.2.3.4", "10.0.0.0/16"] }
+   }
+   ```
+3. Cek dulu, lalu terapkan:
+   ```bash
+   sshin vpn sync --dry-run      # tampilkan route yang akan ditambah (+) / dihapus (-)
+   sshin vpn sync                # simpan route ke koneksi NetworkManager
+   sshin vpn sync --reconnect    # sekaligus sambung ulang VPN yang aktif supaya route baru langsung berlaku
+   sshin vpn list                # daftar VPN, status aktif/mati, dan host + route-nya
+   ```
+4. Saat kamu connect ke host (CLI, TUI, Port Forwarding, atau Tunnel), SSHIN menyalakan VPN host itu dulu kalau sedang mati. Kalau gagal (misalnya butuh password), SSHIN menampilkan warning lalu tetap connect.
+
+Untuk membuka website lewat VPN tertentu: masukkan IP/CIDR-nya ke `vpn_routes`, atau pakai Dynamic forward (SOCKS) dari host di VPN itu.
+
+**Batasan:**
+- Hanya Linux dengan NetworkManager (`nmcli`). Di macOS dan Windows fitur ini tidak aktif.
+- Hostname di-resolve ke IP saat `sync`. Kalau IP-nya berubah, jalankan `sshin vpn sync` lagi. Untuk domain yang IP-nya berubah-ubah (CDN), pakai SOCKS.
+- Satu IP hanya bisa lewat satu VPN. Dua host dengan IP sama tapi tag VPN beda membuat `sync` gagal dengan pesan yang menyebut keduanya.
+- VPN yang sedang aktif baru memakai route baru setelah tersambung ulang. `--reconnect` memutus sesi yang sedang berjalan di VPN itu.
+- VPN yang sudah tidak punya host atau `vpn_routes` tidak disentuh lagi, jadi route lamanya tetap ada. Hapus manual dengan `nmcli connection modify id "<nama>" ipv4.routes ""`.
+
 ### Port Forwarding
 
 SSHIN menyediakan tampilan untuk mengatur port forwarding SSH. Tekan `f` saat sebuah host dipilih untuk membuka pengaturan port forwarding:
@@ -759,6 +796,8 @@ SSHIN punya file konfigurasi untuk mengatur perilakunya, termasuk key binding da
   "check_for_updates": false,
   "focus_search_on_start": false,
   "ping_on_start": false,
+  "default_vpn": "SG ESBN NEW",
+  "vpn_routes": { "APEX VPN": ["10.0.0.0/16"] },
   "key_bindings": {
     "quit_keys": ["q", "ctrl+c"],
     "disable_esc_quit": true
@@ -770,6 +809,8 @@ SSHIN punya file konfigurasi untuk mengatur perilakunya, termasuk key binding da
 - **check_for_updates**: Boolean untuk mengaktifkan atau mematikan pengecekan update saat aplikasi dibuka. Default: `true`. Set ke `false` di mesin offline atau tanpa internet supaya tidak ada jeda koneksi.
 - **focus_search_on_start**: Boolean untuk menentukan fokus saat TUI dibuka. Default: `true` (kolom pencarian). Set ke `false` untuk mulai di tabel host; flag `-s` / `--search` tetap membuka di kolom pencarian.
 - **ping_on_start**: Boolean untuk mengecek status semua host yang terlihat saat TUI dibuka. Default: `true`. Set ke `false` untuk cek hanya saat kamu menekan `p` (misalnya kalau host-nya banyak, atau ada host di balik ProxyJump yang lambat).
+- **default_vpn**: Nama koneksi NetworkManager yang tetap jadi VPN utama (full tunnel). Lihat [VPN per Host](#-vpn-per-host-linux).
+- **vpn_routes**: Route tambahan (IP atau CIDR IPv4) per VPN untuk tujuan selain host SSH, misalnya website.
 - **quit_keys**: Array tombol untuk keluar dari aplikasi. Default: `["q", "ctrl+c"]`
 - **disable_esc_quit**: Boolean untuk mencegah tombol ESC menutup aplikasi. Default: `false`
 

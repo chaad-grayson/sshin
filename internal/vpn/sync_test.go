@@ -207,3 +207,22 @@ func TestEnsureUp_Unsupported(t *testing.T) {
 }
 
 var apexHost = config.SSHHost{Name: "stg", Hostname: "1.1.1.1", Tags: []string{"vpn:APEX VPN"}}
+
+func TestList(t *testing.T) {
+	f := newFake("", "activated\n")
+	f.out["nmcli|-g|GENERAL.STATE|connection|show|id|SG"] = "\n"
+	useFake(t, f)
+	hosts := []config.SSHHost{
+		{Name: "stg", Hostname: "1.1.1.1", Tags: []string{"vpn:APEX VPN"}},
+		{Name: "plain", Hostname: "4.4.4.4"},
+		{Name: "def", Hostname: "5.5.5.5", Tags: []string{"vpn:SG"}},
+	}
+	var out bytes.Buffer
+	if err := List(hosts, map[string][]string{"APEX VPN": {"10.0.0.0/16"}}, "SG", fakeLookup{}.lookup, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := "APEX VPN  aktif\n  stg         1.1.1.1/32\n  vpn_routes  10.0.0.0/16\nSG  mati (default)\n  def         lewat default route\n"
+	if out.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
+	}
+}
