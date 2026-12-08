@@ -95,6 +95,7 @@ func NewModel(hosts []config.SSHHost, configFile string, searchMode bool, curren
 		// {Title: "Port", Width: 6},                   // Commented to save space
 		{Title: "Tags", Width: tagsWidth},
 		{Title: "Last Login", Width: lastLoginWidth},
+		{Title: vpnColumnTitle, Width: m.vpnColumnWidth()},
 	}
 
 	// Create the table with initial height (will be updated on first WindowSizeMsg)

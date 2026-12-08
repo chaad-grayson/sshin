@@ -9,7 +9,10 @@ import (
 )
 
 // ErrUnsupported is returned when the VPN feature cannot run on this machine.
-var ErrUnsupported = errors.New("fitur VPN hanya tersedia di Linux dengan NetworkManager (nmcli)")
+var ErrUnsupported = errors.New("VPN routing is only available on Linux with NetworkManager (nmcli)")
+
+// ErrNoDefaultVPN stops a sync that would take the default route from every tagged VPN.
+var ErrNoDefaultVPN = errors.New(`set "default_vpn" in ~/.config/sshin/config.json first: the VPN that keeps the default route (see "sshin vpn list")`)
 
 // run executes a command without a shell; tests replace it.
 var run = func(name string, args ...string) ([]byte, error) {

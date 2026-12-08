@@ -199,7 +199,7 @@ Caranya: VPN selain VPN utama di-set `ipv4.never-default yes` dan diberi route `
    Host stg-apexpay
      HostName 178.128.88.143
    ```
-2. Tentukan VPN utama (tetap full tunnel, tidak diubah SSHIN) dan route tambahan untuk tujuan non-SSH seperti website di `~/.config/sshin/config.json`:
+2. **Wajib:** tentukan VPN utama lewat `default_vpn` (tetap full tunnel, tidak diubah SSHIN). Pilih VPN yang dipakai untuk trafik umum, termasuk website yang di-whitelist IP VPN itu. Tanpa `default_vpn`, `sshin vpn sync` menolak jalan, dan saat connect SSHIN hanya menyalakan VPN tanpa mengubah route-nya. Kamu juga bisa menambahkan route untuk tujuan non-SSH seperti website di `~/.config/sshin/config.json`:
    ```json
    {
      "default_vpn": "SG ESBN NEW",
@@ -211,11 +211,13 @@ Caranya: VPN selain VPN utama di-set `ipv4.never-default yes` dan diberi route `
    sshin vpn sync --dry-run      # tampilkan route yang akan ditambah (+) / dihapus (-)
    sshin vpn sync                # simpan route ke koneksi NetworkManager
    sshin vpn sync --reconnect    # sekaligus sambung ulang VPN yang aktif supaya route baru langsung berlaku
-   sshin vpn list                # daftar VPN, status aktif/mati, dan host + route-nya
+   sshin vpn list                # daftar VPN, status up/down, dan host + route-nya
    ```
-4. Saat kamu connect ke host (CLI, TUI, Port Forwarding, atau Tunnel), SSHIN menyalakan VPN host itu dulu kalau sedang mati, setelah menambahkan route host itu ke VPN tersebut (jadi host baru langsung jalan tanpa `sync` dulu, dan VPN-nya tidak merebut default route). Kalau gagal (misalnya butuh password), SSHIN menampilkan warning lalu tetap connect.
+4. Saat kamu connect ke host (CLI, TUI, Port Forwarding, atau Tunnel), SSHIN menyalakan VPN host itu dulu kalau sedang mati. Kalau `default_vpn` sudah di-set dan VPN host bukan VPN utama, route host itu ditambahkan dulu ke VPN tersebut (jadi host baru langsung jalan tanpa `sync`, dan VPN-nya tidak merebut default route). Kalau gagal (misalnya butuh password), SSHIN menampilkan warning lalu tetap connect.
 
-Untuk membuka website lewat VPN tertentu: masukkan IP/CIDR-nya ke `vpn_routes`, atau pakai Dynamic forward (SOCKS) dari host di VPN itu.
+Kolom **VPN Profile** di tabel host menunjukkan VPN tiap host. Kolom ini hanya muncul kalau minimal satu host punya VPN.
+
+Untuk membuka website lewat VPN tertentu: jadikan VPN itu `default_vpn`, masukkan IP/CIDR-nya ke `vpn_routes`, atau pakai Dynamic forward (SOCKS) dari host di VPN itu.
 
 **Batasan:**
 - Hanya Linux dengan NetworkManager (`nmcli`). Di macOS dan Windows fitur ini tidak aktif.

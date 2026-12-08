@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -85,7 +87,7 @@ func TestSync_UnchangedIsNoop(t *testing.T) {
 	if f.calledPrefix("nmcli", "connection", "modify") || f.calledPrefix("nmcli", "connection", "up") {
 		t.Errorf("unexpected change: %q", f.calls)
 	}
-	if !strings.Contains(out.String(), "sudah sesuai") {
+	if !strings.Contains(out.String(), "up to date") {
 		t.Errorf("output %q", out.String())
 	}
 }
@@ -221,7 +223,7 @@ func TestList(t *testing.T) {
 	if err := List(hosts, map[string][]string{"APEX VPN": {"10.0.0.0/16"}}, "SG", fakeLookup{}.lookup, &out); err != nil {
 		t.Fatal(err)
 	}
-	want := "APEX VPN  aktif\n  stg         1.1.1.1/32\n  vpn_routes  10.0.0.0/16\nSG  mati (default)\n  def         lewat default route\n"
+	want := "APEX VPN  up\n  stg         1.1.1.1/32\n  vpn_routes  10.0.0.0/16\nSG  down (default)\n  def         via the default route\n"
 	if out.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
 	}
@@ -266,5 +268,38 @@ func TestEnsureUp_DefaultVPNKeepsItsRoutes(t *testing.T) {
 	}
 	if f.calledPrefix("nmcli", "connection", "modify") || !f.called(strings.Split(keyUp, "|")...) {
 		t.Errorf("calls %q", f.calls)
+	}
+}
+
+// Without default_vpn every tagged VPN would lose the default route, so sync refuses
+func TestSyncAll_RequiresDefaultVPN(t *testing.T) {
+	f := newFake("", "")
+	useFake(t, f)
+	cfg := filepath.Join(t.TempDir(), "config")
+	os.WriteFile(cfg, []byte("# Tags: vpn:APEX VPN\nHost stg\n  HostName 1.1.1.1\n"), 0o600)
+	err := SyncAll(cfg, false, false, &bytes.Buffer{})
+	if !errors.Is(err, ErrNoDefaultVPN) || f.calledPrefix("nmcli", "connection", "modify") {
+		t.Errorf("err=%v calls=%q", err, f.calls)
+	}
+}
+
+// Without default_vpn, connecting only brings the VPN up and leaves its routes alone
+func TestEnsureUp_NoDefaultVPNOnlyBringsUp(t *testing.T) {
+	f := newFake("", "")
+	useFake(t, f)
+	if err := EnsureUp(apexHost, "", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if f.calledPrefix("nmcli", "connection", "modify") || !f.called(strings.Split(keyUp, "|")...) {
+		t.Errorf("calls %q", f.calls)
+	}
+}
+
+func TestSync_UnknownVPNWithNoVPNs(t *testing.T) {
+	f := &fakeNM{out: map[string]string{keyList: "Wifi:802-11-wireless\n"}}
+	useFake(t, f)
+	err := Sync(Plan{"X": {"1.1.1.1/32"}}, nil, false, false, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "available: none") {
+		t.Errorf("err = %v", err)
 	}
 }

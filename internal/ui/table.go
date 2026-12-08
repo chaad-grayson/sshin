@@ -71,6 +71,9 @@ func (m *Model) calculateDynamicColumnWidths(hosts []config.SSHHost) (int, int, 
 	// Table has borders (2 chars) + column separators (3 chars between 4 columns)
 	// The Security column has a fixed width
 	availableWidth := m.width - 5 - securityWidth - 1
+	if w := m.vpnColumnWidth(); w > 0 {
+		availableWidth -= w + 1
+	}
 
 	totalNeededWidth := maxNameLength + maxHostnameLength + maxTagsLength + maxLastLoginLength
 
@@ -164,6 +167,7 @@ func (m *Model) updateTableRows() {
 			// host.Port,      // Commented to save space
 			tagsStr,
 			lastLoginStr,
+			hostVPN(host),
 		})
 	}
 
@@ -172,6 +176,29 @@ func (m *Model) updateTableRows() {
 	// Update table height and columns based on current terminal size
 	m.updateTableHeight()
 	m.updateTableColumns()
+}
+
+const vpnColumnTitle = "VPN Profile"
+
+// hostVPN returns the VPN of host, or "" without one.
+func hostVPN(host config.SSHHost) string {
+	if vpns := config.HostVPNs(host); len(vpns) > 0 {
+		return vpns[0]
+	}
+	return ""
+}
+
+// vpnColumnWidth returns the width of the VPN Profile column, or 0 to hide it
+// when no host has a VPN.
+func (m *Model) vpnColumnWidth() int {
+	w := 0
+	for _, h := range m.hosts {
+		w = max(w, len(hostVPN(h)))
+	}
+	if w == 0 {
+		return 0
+	}
+	return max(w, len(vpnColumnTitle)) + 2
 }
 
 // Icons of the Security column, explained by securityLegend under the table
@@ -321,6 +348,8 @@ func (m *Model) updateTableColumns() {
 		{Title: "Tags", Width: tagsWidth},
 		{Title: lastLoginTitle, Width: lastLoginWidth},
 	}
+	// always present so rows and columns match; width 0 hides it
+	columns = append(columns, table.Column{Title: vpnColumnTitle, Width: m.vpnColumnWidth()})
 
 	m.table.SetColumns(columns)
 }

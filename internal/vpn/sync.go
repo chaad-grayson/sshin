@@ -28,7 +28,11 @@ func Sync(plan Plan, keep Warnings, reconnect, dryRun bool, out io.Writer) error
 	// check every VPN before changing any
 	for _, name := range names {
 		if !slices.Contains(known, name) {
-			return fmt.Errorf("VPN %q tidak ditemukan di NetworkManager (tersedia: %s)", name, strings.Join(known, ", "))
+			available := strings.Join(known, ", ")
+			if available == "" {
+				available = "none"
+			}
+			return fmt.Errorf("VPN %q not found in NetworkManager (available: %s)", name, available)
 		}
 	}
 
@@ -42,10 +46,10 @@ func Sync(plan Plan, keep Warnings, reconnect, dryRun bool, out io.Writer) error
 		if len(keep[name]) > 0 && len(removed) > 0 {
 			want = union(want, removed)
 			removed = nil
-			fmt.Fprintf(out, "%s: ada host yang dilewati, route lama dipertahankan\n", name)
+			fmt.Fprintf(out, "%s: some hosts were skipped, keeping the old routes\n", name)
 		}
 		if len(added) == 0 && len(removed) == 0 {
-			fmt.Fprintf(out, "%s: sudah sesuai (%d route)\n", name, len(want))
+			fmt.Fprintf(out, "%s: up to date (%d routes)\n", name, len(want))
 			continue
 		}
 		if dryRun {
@@ -61,7 +65,7 @@ func Sync(plan Plan, keep Warnings, reconnect, dryRun bool, out io.Writer) error
 		if err := SetRoutes(name, want); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "%s: %d route disimpan\n", name, len(want))
+		fmt.Fprintf(out, "%s: %d routes saved\n", name, len(want))
 		active, err := Active(name)
 		if err != nil {
 			return err
@@ -70,10 +74,10 @@ func Sync(plan Plan, keep Warnings, reconnect, dryRun bool, out io.Writer) error
 			continue
 		}
 		if !reconnect {
-			fmt.Fprintf(out, "%s: aktif, route baru berlaku setelah reconnect (sshin vpn sync --reconnect)\n", name)
+			fmt.Fprintf(out, "%s: active, the new routes apply after a reconnect (sshin vpn sync --reconnect)\n", name)
 			continue
 		}
-		fmt.Fprintf(out, "%s: menyambung ulang...\n", name)
+		fmt.Fprintf(out, "%s: reconnecting...\n", name)
 		if err := Up(name); err != nil {
 			return err
 		}
@@ -131,6 +135,9 @@ func SyncAll(configFile string, reconnect, dryRun bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if app.DefaultVPN == "" {
+		return ErrNoDefaultVPN
+	}
 	plan, warnings, err := BuildPlan(hosts, app.VPNRoutes, app.DefaultVPN, net.LookupIP)
 	if err != nil {
 		return err
@@ -147,8 +154,8 @@ func SyncAll(configFile string, reconnect, dryRun bool, out io.Writer) error {
 var lookupIP LookupFunc = net.LookupIP
 
 // EnsureUp brings up the host's VPN when it has one and it is down, telling
-// out (if not nil) first since it can take a few seconds. Unless it is the
-// default VPN, the host's route is added first, so a VPN that was never
+// out (if not nil) first since it can take a few seconds. When default_vpn is
+// set and this is another VPN, the host's route is added first, so a VPN that was never
 // synced cannot take the default route. A host with several vpn: tags uses
 // the first; sync reports the conflict. Unsupported systems are a no-op.
 func EnsureUp(host config.SSHHost, defaultVPN string, out io.Writer) error {
@@ -159,18 +166,19 @@ func EnsureUp(host config.SSHHost, defaultVPN string, out io.Writer) error {
 	name := vpns[0]
 	active, err := Active(name)
 	if err == nil && !active {
-		if name != defaultVPN {
+		// without default_vpn, splitting it could leave no VPN with the default route
+		if defaultVPN != "" && name != defaultVPN {
 			err = addHostRoutes(name, host)
 		}
 		if err == nil {
 			if out != nil {
-				fmt.Fprintf(out, "Menyalakan VPN %s...\n", name)
+				fmt.Fprintf(out, "Bringing up VPN %s...\n", name)
 			}
 			err = Up(name)
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("gagal menyalakan VPN %q: %w", name, err)
+		return fmt.Errorf("could not bring up VPN %q: %w", name, err)
 	}
 	return nil
 }
@@ -222,9 +230,9 @@ func List(hosts []config.SSHHost, extra map[string][]string, defaultVPN string, 
 		if err != nil {
 			return err
 		}
-		state := "mati"
+		state := "down"
 		if active {
-			state = "aktif"
+			state = "up"
 		}
 		if name == defaultVPN {
 			state += " (default)"
@@ -234,7 +242,7 @@ func List(hosts []config.SSHHost, extra map[string][]string, defaultVPN string, 
 			if vpns := config.HostVPNs(h); len(vpns) == 0 || vpns[0] != name {
 				continue
 			}
-			routes := "lewat default route"
+			routes := "via the default route"
 			if name != defaultVPN {
 				plan, warnings, err := BuildPlan([]config.SSHHost{h}, nil, "", lookup)
 				switch {

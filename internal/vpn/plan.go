@@ -29,7 +29,7 @@ func BuildPlan(hosts []config.SSHHost, extra map[string][]string, defaultVPN str
 	add := func(route string, o owner) error {
 		prev, ok := owners[route]
 		if ok && prev.vpn != o.vpn {
-			return fmt.Errorf("route %s ada di dua VPN: %q (%s) dan %q (%s)",
+			return fmt.Errorf("route %s is in two VPNs: %q (%s) and %q (%s)",
 				route, prev.vpn, describe(prev.host), o.vpn, describe(o.host))
 		}
 		if !ok {
@@ -41,7 +41,7 @@ func BuildPlan(hosts []config.SSHHost, extra map[string][]string, defaultVPN str
 	for _, h := range hosts {
 		vpns := config.HostVPNs(h)
 		if len(vpns) > 1 {
-			return nil, nil, fmt.Errorf("host %q punya lebih dari satu tag vpn:", h.Name)
+			return nil, nil, fmt.Errorf("host %q has more than one vpn: tag", h.Name)
 		}
 		if len(vpns) == 0 || vpns[0] == defaultVPN {
 			continue
@@ -52,7 +52,7 @@ func BuildPlan(hosts []config.SSHHost, extra map[string][]string, defaultVPN str
 		}
 		ips, err := ipv4s(addr, lookup)
 		if err != nil {
-			warnings[vpns[0]] = append(warnings[vpns[0]], fmt.Sprintf("host %q dilewati: %v", h.Name, err))
+			warnings[vpns[0]] = append(warnings[vpns[0]], fmt.Sprintf("host %q skipped: %v", h.Name, err))
 			continue
 		}
 		for _, ip := range ips {
@@ -98,7 +98,7 @@ func describe(host string) string {
 func ipv4s(addr string, lookup LookupFunc) ([]string, error) {
 	if ip := net.ParseIP(addr); ip != nil {
 		if ip.To4() == nil {
-			return nil, fmt.Errorf("%s bukan IPv4", addr)
+			return nil, fmt.Errorf("%s is not IPv4", addr)
 		}
 		return []string{ip.To4().String()}, nil
 	}
@@ -113,7 +113,7 @@ func ipv4s(addr string, lookup LookupFunc) ([]string, error) {
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("%s tidak punya alamat IPv4", addr)
+		return nil, fmt.Errorf("%s has no IPv4 address", addr)
 	}
 	return out, nil
 }
@@ -125,5 +125,5 @@ func canonicalRoute(r string) (string, error) {
 	if _, ipnet, err := net.ParseCIDR(r); err == nil && ipnet.IP.To4() != nil {
 		return ipnet.String(), nil
 	}
-	return "", fmt.Errorf("%q bukan IPv4 atau CIDR IPv4", r)
+	return "", fmt.Errorf("%q is not an IPv4 address or CIDR", r)
 }
