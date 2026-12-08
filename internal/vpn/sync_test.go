@@ -1,0 +1,162 @@
+package vpn
+
+import (
+	"bytes"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// fakeNM stands in for nmcli: outputs are keyed by the argv joined with "|".
+type fakeNM struct {
+	out   map[string]string
+	fail  map[string]bool
+	calls [][]string
+}
+
+func (f *fakeNM) run(name string, args ...string) ([]byte, error) {
+	argv := append([]string{name}, args...)
+	f.calls = append(f.calls, argv)
+	key := strings.Join(argv, "|")
+	if f.fail[key] {
+		return []byte("Error: secrets were required"), errors.New("exit status 4")
+	}
+	return []byte(f.out[key]), nil
+}
+
+func (f *fakeNM) called(argv ...string) bool {
+	return slices.ContainsFunc(f.calls, func(c []string) bool { return slices.Equal(c, argv) })
+}
+
+func (f *fakeNM) calledPrefix(argv ...string) bool {
+	return slices.ContainsFunc(f.calls, func(c []string) bool { return len(c) >= len(argv) && slices.Equal(c[:len(argv)], argv) })
+}
+
+const (
+	keyList   = "nmcli|-t|-f|NAME,TYPE|connection|show"
+	keyRoutes = "nmcli|-g|ipv4.routes|connection|show|id|APEX VPN"
+	keyState  = "nmcli|-g|GENERAL.STATE|connection|show|id|APEX VPN"
+	keyUp     = "nmcli|connection|up|id|APEX VPN"
+)
+
+// useFake replaces nmcli for one test.
+func useFake(t *testing.T, f *fakeNM) {
+	t.Helper()
+	oldRun, oldAvail := run, available
+	run, available = f.run, func() bool { return true }
+	t.Cleanup(func() { run, available = oldRun, oldAvail })
+}
+
+func newFake(routes, state string) *fakeNM {
+	return &fakeNM{out: map[string]string{
+		keyList:   "APEX VPN:vpn\nWifi:802-11-wireless\nSG:wireguard\n",
+		keyRoutes: routes,
+		keyState:  state,
+	}}
+}
+
+var modifyArgv = []string{"nmcli", "connection", "modify", "id", "APEX VPN", "ipv4.never-default", "yes", "ipv4.routes", "1.1.1.1/32, 2.2.2.2/32"}
+
+func TestSync_AppliesChangedRoutes(t *testing.T) {
+	f := newFake("1.1.1.1/32 0\n", "")
+	useFake(t, f)
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, false, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.called(modifyArgv...) {
+		t.Errorf("no modify in %q", f.calls)
+	}
+	if f.calledPrefix("nmcli", "connection", "up") {
+		t.Error("inactive VPN must not be brought up")
+	}
+}
+
+func TestSync_UnchangedIsNoop(t *testing.T) {
+	f := newFake("2.2.2.2/32, 1.1.1.1/32 0\n", "activated")
+	useFake(t, f)
+	var out bytes.Buffer
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if f.calledPrefix("nmcli", "connection", "modify") || f.calledPrefix("nmcli", "connection", "up") {
+		t.Errorf("unexpected change: %q", f.calls)
+	}
+	if !strings.Contains(out.String(), "sudah sesuai") {
+		t.Errorf("output %q", out.String())
+	}
+}
+
+func TestSync_ActiveWithoutReconnect(t *testing.T) {
+	f := newFake("", "activated\n")
+	useFake(t, f)
+	var out bytes.Buffer
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, false, false, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !f.called(modifyArgv...) || f.calledPrefix("nmcli", "connection", "up") {
+		t.Errorf("calls %q", f.calls)
+	}
+	if !strings.Contains(out.String(), "--reconnect") {
+		t.Errorf("output %q", out.String())
+	}
+}
+
+func TestSync_ActiveWithReconnect(t *testing.T) {
+	f := newFake("", "activated\n")
+	useFake(t, f)
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	mod := slices.IndexFunc(f.calls, func(c []string) bool { return slices.Equal(c, modifyArgv) })
+	up := slices.IndexFunc(f.calls, func(c []string) bool { return strings.Join(c, "|") == keyUp })
+	if mod < 0 || up < mod {
+		t.Errorf("want modify then up, got %q", f.calls)
+	}
+}
+
+func TestSync_DryRun(t *testing.T) {
+	f := newFake("1.1.1.1/32\n3.3.3.3/32", "activated")
+	f.out[keyRoutes] = "1.1.1.1/32, 3.3.3.3/32\n"
+	useFake(t, f)
+	var out bytes.Buffer
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, true, &out); err != nil {
+		t.Fatal(err)
+	}
+	if f.calledPrefix("nmcli", "connection", "modify") || f.calledPrefix("nmcli", "connection", "up") {
+		t.Errorf("dry run changed something: %q", f.calls)
+	}
+	if !strings.Contains(out.String(), "+ 2.2.2.2/32") || !strings.Contains(out.String(), "- 3.3.3.3/32") {
+		t.Errorf("output %q", out.String())
+	}
+}
+
+func TestSync_UnknownVPN(t *testing.T) {
+	f := newFake("", "")
+	useFake(t, f)
+	err := Sync(Plan{"APEX VPN": {"1.1.1.1/32"}, "TYPO": {"2.2.2.2/32"}}, false, false, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "TYPO") || !strings.Contains(err.Error(), "APEX VPN") {
+		t.Errorf("err = %v", err)
+	}
+	if f.calledPrefix("nmcli", "connection", "modify") {
+		t.Errorf("modified despite error: %q", f.calls)
+	}
+}
+
+func TestConnections_EscapedColon(t *testing.T) {
+	f := &fakeNM{out: map[string]string{keyList: "My\\:VPN:vpn\nWifi:802-11-wireless\n"}}
+	useFake(t, f)
+	got, err := Connections()
+	if err != nil || !slices.Equal(got, []string{"My:VPN"}) {
+		t.Errorf("Connections() = %q, %v", got, err)
+	}
+}
+
+func TestUnsupported(t *testing.T) {
+	old := available
+	available = func() bool { return false }
+	t.Cleanup(func() { available = old })
+	if _, err := Connections(); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("err = %v", err)
+	}
+}
