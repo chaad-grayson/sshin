@@ -12,16 +12,19 @@ import (
 // Plan maps an NM connection name to its routes ("a.b.c.d/32" or CIDR), sorted, unique.
 type Plan map[string][]string
 
+// Warnings maps a VPN to the hosts of it that were skipped, as messages.
+type Warnings map[string][]string
+
 // LookupFunc resolves a hostname; production uses net.LookupIP.
 type LookupFunc func(host string) ([]net.IP, error)
 
 // BuildPlan turns hosts tagged "vpn:<name>" and the extra routes per VPN into
 // routes per VPN. The default VPN keeps the default route, so it gets none.
 func BuildPlan(hosts []config.SSHHost, extra map[string][]string, defaultVPN string,
-	lookup LookupFunc) (Plan, []string, error) {
+	lookup LookupFunc) (Plan, Warnings, error) {
 	type owner struct{ vpn, host string }
 	owners := map[string]owner{}
-	var warnings []string
+	warnings := Warnings{}
 
 	add := func(route string, o owner) error {
 		prev, ok := owners[route]
@@ -49,7 +52,7 @@ func BuildPlan(hosts []config.SSHHost, extra map[string][]string, defaultVPN str
 		}
 		ips, err := ipv4s(addr, lookup)
 		if err != nil {
-			warnings = append(warnings, fmt.Sprintf("host %q dilewati: %v", h.Name, err))
+			warnings[vpns[0]] = append(warnings[vpns[0]], fmt.Sprintf("host %q dilewati: %v", h.Name, err))
 			continue
 		}
 		for _, ip := range ips {

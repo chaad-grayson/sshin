@@ -51,5 +51,9 @@ func (m Model) withVPN(cmd tea.ExecCommand, hostName string) tea.ExecCommand {
 			break
 		}
 	}
-	return &vpnExec{ExecCommand: cmd, ensure: func(out io.Writer) error { return vpn.EnsureUp(host, out) }}
+	defaultVPN := ""
+	if m.appConfig != nil {
+		defaultVPN = m.appConfig.DefaultVPN
+	}
+	return &vpnExec{ExecCommand: cmd, ensure: func(out io.Writer) error { return vpn.EnsureUp(host, defaultVPN, out) }}
 }

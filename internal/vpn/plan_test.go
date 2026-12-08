@@ -82,7 +82,7 @@ func TestBuildPlan_LookupFailureWarns(t *testing.T) {
 		{Name: "a", Hostname: "1.1.1.1", Tags: []string{"vpn:X"}},
 	}
 	plan, warns, err := BuildPlan(hosts, nil, "", fakeLookup{}.lookup)
-	if err != nil || len(warns) != 1 || !strings.Contains(warns[0], "gone") {
+	if err != nil || len(warns["X"]) != 1 || !strings.Contains(warns["X"][0], "gone") {
 		t.Fatalf("err=%v warns=%q", err, warns)
 	}
 	if !reflect.DeepEqual(plan, Plan{"X": {"1.1.1.1/32"}}) {

@@ -190,8 +190,13 @@ func connectToHost(hostName string, remoteCommand []string) {
 			host, err = config.GetSSHHost(hostName)
 		}
 		if err == nil {
-			if err := vpn.EnsureUp(*host, os.Stdout); err != nil {
-				fmt.Printf("Warning: %v\n", err)
+			defaultVPN := ""
+			if app, err := config.LoadAppConfig(); err == nil {
+				defaultVPN = app.DefaultVPN
+			}
+			// stderr: stdout may be piped from a remote command
+			if err := vpn.EnsureUp(*host, defaultVPN, os.Stderr); err != nil {
+				fmt.Fprintf(os.Stderr, "Warning: %v\n", err)
 			}
 		}
 	}

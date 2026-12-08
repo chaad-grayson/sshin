@@ -210,7 +210,7 @@ Caranya: VPN selain VPN utama di-set `ipv4.never-default yes` dan diberi route `
    sshin vpn sync --reconnect    # sekaligus sambung ulang VPN yang aktif supaya route baru langsung berlaku
    sshin vpn list                # daftar VPN, status aktif/mati, dan host + route-nya
    ```
-4. Saat kamu connect ke host (CLI, TUI, Port Forwarding, atau Tunnel), SSHIN menyalakan VPN host itu dulu kalau sedang mati. Kalau gagal (misalnya butuh password), SSHIN menampilkan warning lalu tetap connect.
+4. Saat kamu connect ke host (CLI, TUI, Port Forwarding, atau Tunnel), SSHIN menyalakan VPN host itu dulu kalau sedang mati, setelah menambahkan route host itu ke VPN tersebut (jadi host baru langsung jalan tanpa `sync` dulu, dan VPN-nya tidak merebut default route). Kalau gagal (misalnya butuh password), SSHIN menampilkan warning lalu tetap connect.
 
 Untuk membuka website lewat VPN tertentu: masukkan IP/CIDR-nya ke `vpn_routes`, atau pakai Dynamic forward (SOCKS) dari host di VPN itu.
 
@@ -219,6 +219,8 @@ Untuk membuka website lewat VPN tertentu: masukkan IP/CIDR-nya ke `vpn_routes`, 
 - Hostname di-resolve ke IP saat `sync`. Kalau IP-nya berubah, jalankan `sshin vpn sync` lagi. Untuk domain yang IP-nya berubah-ubah (CDN), pakai SOCKS.
 - Satu IP hanya bisa lewat satu VPN. Dua host dengan IP sama tapi tag VPN beda membuat `sync` gagal dengan pesan yang menyebut keduanya.
 - VPN yang sedang aktif baru memakai route baru setelah tersambung ulang. `--reconnect` memutus sesi yang sedang berjalan di VPN itu.
+- Kalau ada host yang gagal di-resolve saat `sync`, route lama VPN-nya tidak dihapus.
+- Kalau `default_vpn` diganti, VPN utama yang lama tetap `never-default`. Kembalikan dengan `nmcli connection modify id "<nama>" ipv4.never-default no ipv4.routes ""`.
 - VPN yang sudah tidak punya host atau `vpn_routes` tidak disentuh lagi, jadi route lamanya tetap ada. Hapus manual dengan `nmcli connection modify id "<nama>" ipv4.routes ""`.
 
 ### Port Forwarding

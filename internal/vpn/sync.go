@@ -3,6 +3,7 @@ package vpn
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"slices"
 	"sort"
@@ -13,7 +14,8 @@ import (
 
 // Sync writes the plan's routes to the NetworkManager connections. An active
 // VPN keeps its old routes until it reconnects, which only happens with reconnect.
-func Sync(plan Plan, reconnect, dryRun bool, out io.Writer) error {
+// VPNs in keep had hosts skipped, so none of their current routes are removed.
+func Sync(plan Plan, keep Warnings, reconnect, dryRun bool, out io.Writer) error {
 	known, err := Connections()
 	if err != nil {
 		return err
@@ -37,6 +39,11 @@ func Sync(plan Plan, reconnect, dryRun bool, out io.Writer) error {
 			return err
 		}
 		added, removed := diff(have, want)
+		if len(keep[name]) > 0 && len(removed) > 0 {
+			want = union(want, removed)
+			removed = nil
+			fmt.Fprintf(out, "%s: ada host yang dilewati, route lama dipertahankan\n", name)
+		}
 		if len(added) == 0 && len(removed) == 0 {
 			fmt.Fprintf(out, "%s: sudah sesuai (%d route)\n", name, len(want))
 			continue
@@ -72,6 +79,13 @@ func Sync(plan Plan, reconnect, dryRun bool, out io.Writer) error {
 		}
 	}
 	return nil
+}
+
+// union returns the sorted routes of a and b.
+func union(a, b []string) []string {
+	all := slices.Concat(a, b)
+	sort.Strings(all)
+	return slices.Compact(all)
 }
 
 // diff returns the routes in want but not in have, and the other way round.
@@ -121,31 +135,61 @@ func SyncAll(configFile string, reconnect, dryRun bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	for _, w := range warnings {
-		fmt.Fprintln(out, "Warning:", w)
+	for _, name := range slices.Sorted(maps.Keys(warnings)) {
+		for _, w := range warnings[name] {
+			fmt.Fprintln(out, "Warning:", w)
+		}
 	}
-	return Sync(plan, reconnect, dryRun, out)
+	return Sync(plan, warnings, reconnect, dryRun, out)
 }
 
+// lookupIP resolves hostnames for EnsureUp; tests replace it.
+var lookupIP LookupFunc = net.LookupIP
+
 // EnsureUp brings up the host's VPN when it has one and it is down, telling
-// out (if not nil) first since it can take a few seconds. A host with several
-// vpn: tags uses the first; sync reports the conflict. Unsupported systems are a no-op.
-func EnsureUp(host config.SSHHost, out io.Writer) error {
+// out (if not nil) first since it can take a few seconds. Unless it is the
+// default VPN, the host's route is added first, so a VPN that was never
+// synced cannot take the default route. A host with several vpn: tags uses
+// the first; sync reports the conflict. Unsupported systems are a no-op.
+func EnsureUp(host config.SSHHost, defaultVPN string, out io.Writer) error {
 	vpns := config.HostVPNs(host)
 	if len(vpns) == 0 || !Available() {
 		return nil
 	}
-	active, err := Active(vpns[0])
+	name := vpns[0]
+	active, err := Active(name)
 	if err == nil && !active {
-		if out != nil {
-			fmt.Fprintf(out, "Menyalakan VPN %s...\n", vpns[0])
+		if name != defaultVPN {
+			err = addHostRoutes(name, host)
 		}
-		err = Up(vpns[0])
+		if err == nil {
+			if out != nil {
+				fmt.Fprintf(out, "Menyalakan VPN %s...\n", name)
+			}
+			err = Up(name)
+		}
 	}
 	if err != nil {
-		return fmt.Errorf("gagal menyalakan VPN %q: %w", vpns[0], err)
+		return fmt.Errorf("gagal menyalakan VPN %q: %w", name, err)
 	}
 	return nil
+}
+
+// addHostRoutes adds the host's routes to the VPN, keeping the ones it has.
+// A host that does not resolve is left to the VPN's current routes.
+func addHostRoutes(name string, host config.SSHHost) error {
+	plan, _, err := BuildPlan([]config.SSHHost{{Name: host.Name, Hostname: host.Hostname, Tags: []string{config.VPNTagPrefix + name}}}, nil, "", lookupIP)
+	if err != nil || len(plan[name]) == 0 {
+		return nil
+	}
+	have, err := Routes(name)
+	if err != nil {
+		return err
+	}
+	if added, _ := diff(have, plan[name]); len(added) == 0 {
+		return nil
+	}
+	return SetRoutes(name, union(have, plan[name]))
 }
 
 // ListAll prints every NetworkManager VPN with its state and the hosts routed through it.
@@ -196,8 +240,8 @@ func List(hosts []config.SSHHost, extra map[string][]string, defaultVPN string, 
 				switch {
 				case err != nil:
 					routes = err.Error()
-				case len(warnings) > 0:
-					routes = warnings[0]
+				case len(warnings[name]) > 0:
+					routes = warnings[name][0]
 				default:
 					routes = strings.Join(plan[name], ", ")
 				}

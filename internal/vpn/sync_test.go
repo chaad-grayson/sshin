@@ -64,7 +64,7 @@ var modifyArgv = []string{"nmcli", "connection", "modify", "id", "APEX VPN", "ip
 func TestSync_AppliesChangedRoutes(t *testing.T) {
 	f := newFake("1.1.1.1/32 0\n", "")
 	useFake(t, f)
-	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, false, false, &bytes.Buffer{}); err != nil {
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, nil, false, false, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	if !f.called(modifyArgv...) {
@@ -79,7 +79,7 @@ func TestSync_UnchangedIsNoop(t *testing.T) {
 	f := newFake("2.2.2.2/32, 1.1.1.1/32 0\n", "activated")
 	useFake(t, f)
 	var out bytes.Buffer
-	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, false, &out); err != nil {
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, nil, true, false, &out); err != nil {
 		t.Fatal(err)
 	}
 	if f.calledPrefix("nmcli", "connection", "modify") || f.calledPrefix("nmcli", "connection", "up") {
@@ -94,7 +94,7 @@ func TestSync_ActiveWithoutReconnect(t *testing.T) {
 	f := newFake("", "activated\n")
 	useFake(t, f)
 	var out bytes.Buffer
-	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, false, false, &out); err != nil {
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, nil, false, false, &out); err != nil {
 		t.Fatal(err)
 	}
 	if !f.called(modifyArgv...) || f.calledPrefix("nmcli", "connection", "up") {
@@ -108,7 +108,7 @@ func TestSync_ActiveWithoutReconnect(t *testing.T) {
 func TestSync_ActiveWithReconnect(t *testing.T) {
 	f := newFake("", "activated\n")
 	useFake(t, f)
-	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, false, &bytes.Buffer{}); err != nil {
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, nil, true, false, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	mod := slices.IndexFunc(f.calls, func(c []string) bool { return slices.Equal(c, modifyArgv) })
@@ -123,7 +123,7 @@ func TestSync_DryRun(t *testing.T) {
 	f.out[keyRoutes] = "1.1.1.1/32, 3.3.3.3/32\n"
 	useFake(t, f)
 	var out bytes.Buffer
-	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, true, true, &out); err != nil {
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, nil, true, true, &out); err != nil {
 		t.Fatal(err)
 	}
 	if f.calledPrefix("nmcli", "connection", "modify") || f.calledPrefix("nmcli", "connection", "up") {
@@ -137,7 +137,7 @@ func TestSync_DryRun(t *testing.T) {
 func TestSync_UnknownVPN(t *testing.T) {
 	f := newFake("", "")
 	useFake(t, f)
-	err := Sync(Plan{"APEX VPN": {"1.1.1.1/32"}, "TYPO": {"2.2.2.2/32"}}, false, false, &bytes.Buffer{})
+	err := Sync(Plan{"APEX VPN": {"1.1.1.1/32"}, "TYPO": {"2.2.2.2/32"}}, nil, false, false, &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "TYPO") || !strings.Contains(err.Error(), "APEX VPN") {
 		t.Errorf("err = %v", err)
 	}
@@ -167,32 +167,32 @@ func TestUnsupported(t *testing.T) {
 func TestEnsureUp_NoVPN(t *testing.T) {
 	f := newFake("", "")
 	useFake(t, f)
-	if err := EnsureUp(config.SSHHost{Name: "a", Tags: []string{"prod"}}, io.Discard); err != nil || len(f.calls) != 0 {
+	if err := EnsureUp(config.SSHHost{Name: "a", Tags: []string{"prod"}}, "", io.Discard); err != nil || len(f.calls) != 0 {
 		t.Errorf("err=%v calls=%q", err, f.calls)
 	}
 }
 
 func TestEnsureUp_AlreadyActive(t *testing.T) {
-	f := newFake("", "activated\n")
+	f := newFake("1.1.1.1/32", "activated\n")
 	useFake(t, f)
-	if err := EnsureUp(apexHost, io.Discard); err != nil || f.calledPrefix("nmcli", "connection", "up") {
+	if err := EnsureUp(apexHost, "", io.Discard); err != nil || f.calledPrefix("nmcli", "connection", "up") {
 		t.Errorf("err=%v calls=%q", err, f.calls)
 	}
 }
 
 func TestEnsureUp_Inactive(t *testing.T) {
-	f := newFake("", "\n")
+	f := newFake("1.1.1.1/32", "\n")
 	useFake(t, f)
-	if err := EnsureUp(apexHost, io.Discard); err != nil || !f.called(strings.Split(keyUp, "|")...) {
+	if err := EnsureUp(apexHost, "", io.Discard); err != nil || !f.called(strings.Split(keyUp, "|")...) {
 		t.Errorf("err=%v calls=%q", err, f.calls)
 	}
 }
 
 func TestEnsureUp_UpFails(t *testing.T) {
-	f := newFake("", "")
+	f := newFake("1.1.1.1/32", "")
 	f.fail = map[string]bool{keyUp: true}
 	useFake(t, f)
-	if err := EnsureUp(apexHost, io.Discard); err == nil || !strings.Contains(err.Error(), "secrets were required") {
+	if err := EnsureUp(apexHost, "", io.Discard); err == nil || !strings.Contains(err.Error(), "secrets were required") {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -201,7 +201,7 @@ func TestEnsureUp_Unsupported(t *testing.T) {
 	old := available
 	available = func() bool { return false }
 	t.Cleanup(func() { available = old })
-	if err := EnsureUp(apexHost, io.Discard); err != nil {
+	if err := EnsureUp(apexHost, "", io.Discard); err != nil {
 		t.Errorf("err = %v", err)
 	}
 }
@@ -224,5 +224,47 @@ func TestList(t *testing.T) {
 	want := "APEX VPN  aktif\n  stg         1.1.1.1/32\n  vpn_routes  10.0.0.0/16\nSG  mati (default)\n  def         lewat default route\n"
 	if out.String() != want {
 		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
+	}
+}
+
+// A host that could not be resolved keeps its old route instead of losing it
+func TestSync_KeepsRoutesOfSkippedHosts(t *testing.T) {
+	f := newFake("1.1.1.1/32, 9.9.9.9/32\n", "")
+	useFake(t, f)
+	keep := Warnings{"APEX VPN": {"host \"b\" dilewati"}}
+	if err := Sync(Plan{"APEX VPN": {"1.1.1.1/32", "2.2.2.2/32"}}, keep, false, false, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"nmcli", "connection", "modify", "id", "APEX VPN", "ipv4.never-default", "yes", "ipv4.routes", "1.1.1.1/32, 2.2.2.2/32, 9.9.9.9/32"}
+	if !f.called(want...) {
+		t.Errorf("calls %q", f.calls)
+	}
+}
+
+// A VPN that was never synced gets the host's route and never-default before
+// it comes up, so it cannot take the default route from the main VPN
+func TestEnsureUp_AddsMissingRouteBeforeUp(t *testing.T) {
+	f := newFake("9.9.9.9/32\n", "")
+	useFake(t, f)
+	if err := EnsureUp(apexHost, "SG", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	mod := slices.IndexFunc(f.calls, func(c []string) bool {
+		return slices.Equal(c, []string{"nmcli", "connection", "modify", "id", "APEX VPN", "ipv4.never-default", "yes", "ipv4.routes", "1.1.1.1/32, 9.9.9.9/32"})
+	})
+	up := slices.IndexFunc(f.calls, func(c []string) bool { return strings.Join(c, "|") == keyUp })
+	if mod < 0 || up < mod {
+		t.Errorf("want modify then up, got %q", f.calls)
+	}
+}
+
+func TestEnsureUp_DefaultVPNKeepsItsRoutes(t *testing.T) {
+	f := newFake("", "")
+	useFake(t, f)
+	if err := EnsureUp(apexHost, "APEX VPN", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if f.calledPrefix("nmcli", "connection", "modify") || !f.called(strings.Split(keyUp, "|")...) {
+		t.Errorf("calls %q", f.calls)
 	}
 }
