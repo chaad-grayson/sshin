@@ -385,7 +385,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 
-				return m, tea.ExecProcess(sshCmd, func(err error) tea.Msg {
+				hostName := ""
+				if m.portForwardForm != nil {
+					hostName = m.portForwardForm.hostName
+				}
+				return m, tea.Exec(m.withVPN(execCmd{sshCmd}, hostName), func(err error) tea.Msg {
 					return tea.Quit()
 				})
 			}
@@ -869,7 +873,7 @@ func (m Model) connectToSelectedHost() tea.Cmd {
 	}
 	sshCmd.Env = secret.SSHEnv(m.configFile, hostName)
 
-	return tea.ExecProcess(sshCmd, func(err error) tea.Msg {
+	return tea.Exec(m.withVPN(execCmd{sshCmd}, hostName), func(err error) tea.Msg {
 		return tea.Quit()
 	})
 }

@@ -123,3 +123,24 @@ func SyncAll(configFile string, reconnect, dryRun bool, out io.Writer) error {
 	}
 	return Sync(plan, reconnect, dryRun, out)
 }
+
+// EnsureUp brings up the host's VPN when it has one and it is down, telling
+// out (if not nil) first since it can take a few seconds. A host with several
+// vpn: tags uses the first; sync reports the conflict. Unsupported systems are a no-op.
+func EnsureUp(host config.SSHHost, out io.Writer) error {
+	vpns := config.HostVPNs(host)
+	if len(vpns) == 0 || !Available() {
+		return nil
+	}
+	active, err := Active(vpns[0])
+	if err == nil && !active {
+		if out != nil {
+			fmt.Fprintf(out, "Menyalakan VPN %s...\n", vpns[0])
+		}
+		err = Up(vpns[0])
+	}
+	if err != nil {
+		return fmt.Errorf("gagal menyalakan VPN %q: %w", vpns[0], err)
+	}
+	return nil
+}

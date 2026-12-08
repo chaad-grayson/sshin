@@ -12,6 +12,7 @@ import (
 	"github.com/chaad-grayson/sshin/internal/history"
 	"github.com/chaad-grayson/sshin/internal/secret"
 	"github.com/chaad-grayson/sshin/internal/ui"
+	"github.com/chaad-grayson/sshin/internal/vpn"
 
 	"github.com/spf13/cobra"
 )
@@ -178,6 +179,20 @@ func connectToHost(hostName string, remoteCommand []string) {
 		err = historyManager.RecordConnection(hostName)
 		if err != nil {
 			fmt.Printf("Warning: Could not record connection history: %v\n", err)
+		}
+	}
+
+	if vpn.Available() {
+		var host *config.SSHHost
+		if configFile != "" {
+			host, err = config.GetSSHHostFromFile(hostName, configFile)
+		} else {
+			host, err = config.GetSSHHost(hostName)
+		}
+		if err == nil {
+			if err := vpn.EnsureUp(*host, os.Stdout); err != nil {
+				fmt.Printf("Warning: %v\n", err)
+			}
 		}
 	}
 

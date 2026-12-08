@@ -3,9 +3,12 @@ package vpn
 import (
 	"bytes"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/chaad-grayson/sshin/internal/config"
 )
 
 // fakeNM stands in for nmcli: outputs are keyed by the argv joined with "|".
@@ -160,3 +163,47 @@ func TestUnsupported(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestEnsureUp_NoVPN(t *testing.T) {
+	f := newFake("", "")
+	useFake(t, f)
+	if err := EnsureUp(config.SSHHost{Name: "a", Tags: []string{"prod"}}, io.Discard); err != nil || len(f.calls) != 0 {
+		t.Errorf("err=%v calls=%q", err, f.calls)
+	}
+}
+
+func TestEnsureUp_AlreadyActive(t *testing.T) {
+	f := newFake("", "activated\n")
+	useFake(t, f)
+	if err := EnsureUp(apexHost, io.Discard); err != nil || f.calledPrefix("nmcli", "connection", "up") {
+		t.Errorf("err=%v calls=%q", err, f.calls)
+	}
+}
+
+func TestEnsureUp_Inactive(t *testing.T) {
+	f := newFake("", "\n")
+	useFake(t, f)
+	if err := EnsureUp(apexHost, io.Discard); err != nil || !f.called(strings.Split(keyUp, "|")...) {
+		t.Errorf("err=%v calls=%q", err, f.calls)
+	}
+}
+
+func TestEnsureUp_UpFails(t *testing.T) {
+	f := newFake("", "")
+	f.fail = map[string]bool{keyUp: true}
+	useFake(t, f)
+	if err := EnsureUp(apexHost, io.Discard); err == nil || !strings.Contains(err.Error(), "secrets were required") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestEnsureUp_Unsupported(t *testing.T) {
+	old := available
+	available = func() bool { return false }
+	t.Cleanup(func() { available = old })
+	if err := EnsureUp(apexHost, io.Discard); err != nil {
+		t.Errorf("err = %v", err)
+	}
+}
+
+var apexHost = config.SSHHost{Name: "stg", Hostname: "1.1.1.1", Tags: []string{"vpn:APEX VPN"}}
