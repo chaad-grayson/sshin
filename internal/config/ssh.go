@@ -1565,6 +1565,22 @@ func FilterVisibleHosts(hosts []SSHHost) []SSHHost {
 	return visible
 }
 
+// VPNTagPrefix marks a tag naming the NetworkManager VPN a host is reached through.
+const VPNTagPrefix = "vpn:"
+
+// HostVPNs returns the VPN names from the host's "vpn:" tags, in tag order.
+func HostVPNs(h SSHHost) []string {
+	var vpns []string
+	for _, t := range h.Tags {
+		if name, ok := strings.CutPrefix(t, VPNTagPrefix); ok {
+			if name = strings.TrimSpace(name); name != "" {
+				vpns = append(vpns, name)
+			}
+		}
+	}
+	return vpns
+}
+
 // hostHasTag reports whether the given tag list contains the target tag (case-insensitive).
 func hostHasTag(tags []string, target string) bool {
 	for _, t := range tags {

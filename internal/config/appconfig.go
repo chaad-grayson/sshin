@@ -24,6 +24,10 @@ type AppConfig struct {
 	// PingOnStart - if false, hosts are not pinged when the TUI starts (p still pings them)
 	PingOnStart *bool       `json:"ping_on_start,omitempty"`
 	KeyBindings KeyBindings `json:"key_bindings"`
+	// DefaultVPN stays a full tunnel; sshin never changes its routes
+	DefaultVPN string `json:"default_vpn,omitempty"`
+	// VPNRoutes are extra routes (IP or CIDR) per VPN for non-SSH targets such as websites
+	VPNRoutes map[string][]string `json:"vpn_routes,omitempty"`
 }
 
 // IsFocusSearchOnStart returns true if the search input has the focus at startup
